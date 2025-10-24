@@ -16,9 +16,13 @@ from aeonlib.models import SiderealTarget, Window
 from aeonlib.ocs import Constraints, Location, Request, RequestGroup
 from aeonlib.ocs.saao.instruments import SAAO1M0AMookodiImg
 from aeonlib.ocs.saao.facility import SAAOFacility
+from aeonlib.conf import Settings
+
 from datetime import datetime, timedelta
 
 import json
+import os
+import sys
 
 import smtplib
 from email.mime.multipart import MIMEMultipart
@@ -46,15 +50,18 @@ gmail_user = keys.get('gmail_user')
 gmail_pass = keys.get('gmail_pass')
 
 # SAAO OCS Credentials
-ocs_api_token = keys.get('ocs_api_token')  
+ocs_api_token = keys.get('ocs_api_token')
 ocs_proposal_id = keys.get('ocs_proposal_id')
- 
+ocs_settings = Settings()
+ocs_settings.saao_token = ocs_api_token
+logging.info(f"SAAO token set to: {ocs_settings.saao_token[:6]}...")
+
 # People to send email alerts to:
 # email_addresses = keys.get('email_addresses')
 email_addresses = keys.get('email_addresses')[:1] # only Nic
 
 def send_email(message, email_to, subject):
-   
+
     # Email details
     fromx = gmail_user
     to = email_to
@@ -66,8 +73,8 @@ def send_email(message, email_to, subject):
     # Email body
     msg.attach(MIMEText(message, 'plain'))
 
-    #---> Modify and use this code if you also want to attach an image, I used this to attach a catalog thumbnail at the trigger RA/DEC +/- 5arcmin 
-    
+    #---> Modify and use this code if you also want to attach an image, I used this to attach a catalog thumbnail at the trigger RA/DEC +/- 5arcmin
+
     # # List of PNG images to attach
     # images_to_attach = [f"{name.replace(' ', '_')}.png" for name in target_names]
     # print(images_to_attach)
@@ -101,17 +108,17 @@ def send_email(message, email_to, subject):
         logging.info('Email sent!')
     except Exception as err:
         logging.error('Something went wrong with sending emails...')
-        logging.error((Exception, err)) 
-        
+        logging.error((Exception, err))
+
 def send_observing_request_to_OCS(target_name, ra, dec, exp_time, num_exp, filt):
 
-    saao = SAAOFacility()
+    saao = SAAOFacility(settings = ocs_settings)
 
     target = SiderealTarget(
         name=target_name,
         type="ICRS",
-        ra=ra,          
-        dec=dec,      
+        ra=ra,
+        dec=dec,
         proper_motion_ra=0,
         proper_motion_dec=0,
         epoch=2000,
@@ -152,7 +159,7 @@ def send_observing_request_to_OCS(target_name, ra, dec, exp_time, num_exp, filt)
                             SAAO1M0AMookodiImg.config_class(
                                 exposure_count=num_exp,
                                 exposure_time=exp_time,
-                                mode="1x1HighFastOpen",
+                                mode="1x1HighSlowAuto",
                                 rotator_mode="",   # blank in JSON; keep empty or set if needed
                                 extra_params={"offset_ra": 0, "offset_dec": 0},
                                 optical_elements=SAAO1M0AMookodiImg.optical_elements_class(
@@ -178,175 +185,56 @@ def send_observing_request_to_OCS(target_name, ra, dec, exp_time, num_exp, filt)
             )
         ],
     )
-    
 
-    
-    
     # Validate the request group
-    # valid, errors = saao.validate_request_group(saao_request)
-    # print(errors)
-    # if not valid:
-    #     print("Online validation failed. Server response: %s", errors)
-    # print("Request Valid:", valid)
+    valid, errors = saao.validate_request_group(saao_request)
+    if not valid:
+        logging.error("Request validation failed, not attempting to submit request. Server response: %s", errors)
+        sys.exit(1)  # Quit the script with error code 1
+
+    logging.info("Request Valid: %s", valid)
     
-#     f = open('tns_alert_spec_follow_up_template.json')
-#     request_json = json.load(f)
-#
-#     logging.info("Request name: "+target+", Exp. Time: "+str(etime)+", RA: "+ra+", DEC: "+dec+", Request Time: "+str(time.isot))
-#
-#
-#     ### make the changes for the specfic target ####
-#     request_json['name'] = target
-#     request_json['proposal'] = PROPOSAL_ID
-#     request_json['requests'][0]["configurations"][0]['instrument_configs'][0]['exposure_time'] = "%0.0f"%(etime) #for the spectrum
-#     request_json['requests'][0]["configurations"][0]['target']['name'] = target
-#     request_json['requests'][0]["configurations"][0]['target']['ra'] = ra
-#     request_json['requests'][0]["configurations"][0]['target']['dec'] = dec
-#     end_time = time+TimeDelta(0.96, format='jd') # set end time ~23 hours from when tigger is received, the end time for rapid repsonse can't be more than 24h+obseravtion duration
-#     request_json['requests'][0]['windows'][0]['end'] = str(end_time.iso).split(".")[0] #plus 1 day, remove decimal seconds with split command
-#
-#     # Submit the fully formed RequestGroup
-#     response = requests.post(
-#         SAAO_OCS_URL,
-#         headers={'Authorization': 'Token {}'.format(API_TOKEN)},
-#         json=request_json # Make sure you use json!
-#     )
-#
-#     # Make sure the API call was successful
-#     try:
-#         response.raise_for_status()
-#     except requests.exceptions.HTTPError as exc:
-#         msg = 'API call failed: {}'.format(response.content)
-#         logging.error('API call failed: {}'.format(response.content))
-#         if ["target is never visible","the target is visible for a maximum"] in msg:
-#             #do nothing, not a real concern
-#             logging.info("target not visible, not a real concern")
-#         else:
-#             logging.error("something of concern went wrong with OCS request, sending Nic and email...")
-#             send_email(msg+"\n\n"+target, ["nerasmus@saao.ac.za"], "TNS OCS request failure", [target])
-#
-#         raise exc
-#
-#     requestgroup_dict = response.json()  # The API will return the newly submitted requestgroup as json
-#
-# def main():
-#
-#     global url_parameters
-#     global MERGE_TO_SINGLE_FILE
-#     window = 24*1 #how far to look back for TNS reports in hours
-#     max_mag = "17.0"
-#
-#     current_datetime = datetime.now()
-#     current_date_time = current_datetime.strftime("%Y%m%d")
-#     query_file = os.getcwd()+"/tns_search_data_" + current_date_time + '.csv'
-#
-#     submitted_requests = os.getcwd()+"/submitted_requests_" + current_date_time + '.csv'
-#     if (os.path.exists(submitted_requests) == False):
-#         logging.info("Submitted request file does not exist, creating with some header and dummy info")
-#         f = open(submitted_requests, "w")
-#         f.write('\"Submitted Target\",\"Submitted Date\"\n') # need to give a dummy target so file is no empty
-#         f.write('dummy,'+datetime.now().strftime("%Y-%m-%d %H:%M:%S")+'\n') # need to give a dummy target so file is no empty
-#         f.close()
-#     else:
-#         logging.info("Submitted request file for today already exists")
-#
-#     try:
-#         os.system('rm '+query_file)
-#     except Exception as err:
-#         logging.error('query csv file does not exists yet for today, skipping rm')
-#
-#     # Update `groupid[]` to accept multiple values
-#     url_parameters = {
-#         "date_start[date]": (current_datetime - timedelta(hours=window)).strftime("%Y-%m-%d %H:%M"),
-#         "date_end[date]": current_datetime.strftime("%Y-%m-%d %H:%M"),
-#         "unclassified_at": "1",
-#         # "groupid[]": ["18","24","36","48","59","60","61"], #"3":"ASAS-SN","4":"Pan-STARRS","18":"ATLAS","24":"GaiaAlerts","36":"MASTER","48":"ZTF","59":"GOTO","60":"BlackGEM","61":"MeerLICHT"
-#         "discovery_mag_min": "8",
-#         "discovery_mag_max": max_mag,
-#         "decl_range_max": '30',
-#         "format": "csv",
-#         "num_page": "1000"
-#     }
-#
-#     # Merge retrieved entries into single CSV/TSV file (0 --> NO, 1 --> YES)
-#     MERGE_TO_SINGLE_FILE = 1
-#     msg = 'Querying TNS with: {}'.format(url_parameters)
-#     logging.info(msg)
-#     search_tns()
-#     msg = 'Query done.'
-#     logging.info(msg)
-#
-#     try:
-#         submitted_requests_data = ascii.read(submitted_requests)
-#     except Exception as err:
-#         logging.error('Could not open submitted requests csv file')
-#         logging.error((Exception, err))
-#         # return
-#
-#     try:
-#         query_data = ascii.read(query_file)
-#     except Exception as err:
-#         logging.error('Could not open csv file, query likely empty')
-#         # logging.error((Exception, err))
-#         return
-#
-#     print(query_data)
-#
-#     email_header = 'Name     '+'\t'+"RA.         "+'\t'+"DEC           "+'\t'+"DMag "+'\t'"Discovery Date (UT)"+'\t'"Discoverer"+'\t'+"TNS link"+"\n\n"
-#     email_msg = email_header
-#     for target in query_data:
-#         print(target["Name"]+'\t'+target["RA"]+'\t'+target["DEC"]+'\t'+str(target["Discovery Mag/Flux"])+'\t'+target["Discovery Date (UT)"])
-#         if target["Name"] in submitted_requests_data["Submitted Target"]:
-#             logging.info('Already submitted a request for {}, skipping'.format(target["Name"]))
-#             continue
-#
-#         try:
-#             exp_time = 600
-#             target_coords = SkyCoord(target["RA"], target["DEC"],unit=(u.hourangle, u.deg))
-#             ra_deg_string = target_coords.to_string().split()[0]
-#             dec_deg_string = target_coords.to_string().split()[1]
-#             time_now_utc = Time(str(datetime.utcnow()),format='iso')
-#             send_observing_request_to_OCS(target["Name"],exp_time,ra_deg_string,dec_deg_string,time_now_utc)
-#             f = open(submitted_requests, "a")
-#             f.write(target["Name"]+','+datetime.now().strftime("%Y-%m-%d %H:%M:%S")+'\n')
-#
-#             email_msg = email_msg+target["Name"]+'\t'+target["RA"]+'\t'+target["DEC"]+'\t'+'{0:.2f}'.format(target["Discovery Mag/Flux"])+'\t'+target["Discovery Date (UT)"]+'\t'+str(target["Discovery Data Source/s"])+'\t'+"https://www.wis-tns.org/object/"+target["Name"].split()[1]+'\n'
-#
-#             #download stamp and analyse by Gemini
-#             try:
-#                 img = download_stamp(target_coords,target["Name"])
-#                 ai_response = analyse_stamp_with_ai(target_coords,img)
-#                 email_msg = email_msg+"Gemini AI Analysis of field:\n"+ai_response+"\n\n"
-#             except Exception as err:
-#                 logging.error('Stamp could not be created or something went wrong with AI query, adding dummy description to email')
-#                 email_msg = email_msg+"Gemini AI Analysis of field: {}".format(err)+"\n\n"
-#                 logging.error((Exception, err))
-#
-#
-#             logging.info('Submitted a request for {}'.format(target["Name"]))
-#         except Exception as err:
-#             logging.error('Could not submit request to OCS for {}'.format(target["Name"]))
-#             logging.error((Exception, err))
-#             continue
-#     #
-#     if  email_msg == email_header: #only header
-#         logging.info('no new submissions, not sending email')
-#     else:
-#         send_email(email_msg, email_addresses, 'TNS OCS requests',query_data["Name"])
+    response = saao.submit_request_group(saao_request)
+    logging.info(response)
+
 def main():
-    
+
     target_name = "EP_trigger_test"    # string, e.g "EP251021b"
     ra = 58.8449            # RA in decimal degrees, e.g. 58.8449
     dec = -28.1591          # Dec in decimal degrees, e.g. -28.1591
     exp_time = 300          # Exposure time in seconds, e.g. 300 for 5 minutes
-    num_exp = 3             # Number of exposures at the given expsure time, e.g. 3 
-    filt = ["r'","out"]     # Filter combination for two filter slides, OPTIONS: ["u'","out"], ["g'","out"], ["r'","out"],["i'","out"],["z'","out"] or ["out","clear"]       
-    
+    num_exp = 3             # Number of exposures at the given expsure time, e.g. 3
+    filt = ["r'","out"]     # Filter combination for two filter slides, OPTIONS: ["u'","out"], ["g'","out"], ["r'","out"],["i'","out"],["z'","out"] or ["out","clear"]
+
+    import logging
+
     try:
+        logging.info(
+            "Sending observing request for %s at RA = %s, Dec = %s with %d × %d second exposure(s) in the following filter setup: %s",
+            target_name, ra, dec, num_exp, exp_time, filt
+        )
+
         send_observing_request_to_OCS(target_name, ra, dec, exp_time, num_exp, filt)
+
+        logging.info("Observation request successful")
+
+        email_message = (
+            f"Observing request details:\n\n"
+            f"{target_name}\n"
+            f"RA = {ra}, Dec = {dec}\n"
+            f"Number of exposures: {num_exp}\n"
+            f"Exposure time: {exp_time} seconds\n"
+            f"Filter setup: {filt}"
+        )
+        email_subject = "Automated EP follow-up for SAAO 1-m Lesedi requested"
+        send_email(email_message, email_addresses, email_subject)
+        
+        logging.info("Done!")
+
     except Exception as err:
-        print("something went wrong",err)
-        # send_email(err, email_addresses, "Sending EP trigger to SAAO OCS failed")
+        logging.error("Something went wrong: %s", err)
+        send_email(str(err), email_addresses, "Sending EP trigger to SAAO OCS failed")
+    
 
 if __name__ == "__main__":
     main()
