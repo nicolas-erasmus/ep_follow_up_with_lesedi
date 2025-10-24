@@ -57,8 +57,8 @@ ocs_settings.saao_token = ocs_api_token
 logging.info(f"SAAO token set to: {ocs_settings.saao_token[:6]}...")
 
 # People to send email alerts to:
-# email_addresses = keys.get('email_addresses')
-email_addresses = keys.get('email_addresses')[:1] # only Nic
+email_addresses = keys.get('email_addresses')
+# email_addresses = keys.get('email_addresses')[:1] # only Nic
 
 def send_email(message, email_to, subject):
 
@@ -200,11 +200,11 @@ def send_observing_request_to_OCS(target_name, ra, dec, exp_time, num_exp, filt)
 def main():
 
     target_name = "EP_trigger_test"    # string, e.g "EP251021b"
-    ra = 58.8449            # RA in decimal degrees, e.g. 58.8449
-    dec = -28.1591          # Dec in decimal degrees, e.g. -28.1591
-    exp_time = 300          # Exposure time in seconds, e.g. 300 for 5 minutes
-    num_exp = 3             # Number of exposures at the given expsure time, e.g. 3
-    filt = ["r'","out"]     # Filter combination for two filter slides, OPTIONS: ["u'","out"], ["g'","out"], ["r'","out"],["i'","out"],["z'","out"] or ["out","clear"]
+    ra = 58.8449                       # RA in decimal degrees, e.g. 58.8449
+    dec = -28.1591                     # Dec in decimal degrees, e.g. -28.1591
+    exp_time = 300                     # Exposure time in seconds, e.g. 300 for 5 minutes
+    num_exp = 3                        # Number of exposures at the given expsure time, e.g. 3
+    filt = ["r'","out"]                # Filter combination for two filter slides, OPTIONS: ["u'","out"], ["g'","out"], ["r'","out"],["i'","out"],["z'","out"] or ["out","clear"]
 
     import logging
 
